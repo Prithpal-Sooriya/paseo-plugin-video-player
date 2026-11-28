@@ -36,7 +36,8 @@ You'll need Paseo 0.13 or newer, with plugins turned on in **Settings → Plugin
 
 - The whole file loads before playback starts, so a big video on a remote host takes a moment to open.
 - H.264 MP4s play everywhere. HEVC, AV1 and some MOV files depend on your operating system.
-- On iOS and Android it uses the system player and doesn't remember your position yet.
+- On iOS it uses the system player and doesn't remember your position yet.
+- On Android, Paseo can't play video in the tab, so you get a **Play in browser** button. It opens the video in your phone's browser through a private one-hour link on your local network, so your phone needs to be on the same Wi-Fi (or Tailscale) as the computer running Paseo.
 
 ## Hacking on it
 
