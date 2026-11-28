@@ -1,8 +1,16 @@
-import { type PluginFilePanelProps, useFileUrl, useTabState } from "@getpaseo/plugin/client";
+import {
+  openExternalUrl,
+  type PluginFilePanelProps,
+  useFileUrl,
+  useRpc,
+  useTabState,
+} from "@getpaseo/plugin/client";
+import { useMutation } from "@tanstack/react-query";
 import { DocumentFrame, Loading } from "@getpaseo/plugin/client/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { z } from "zod";
+import { shareVideo } from "../shared/share";
 import { mountVideo, type VideoHandle } from "./web";
 
 const positionSchema = z.object({ position: z.number().nonnegative() });
@@ -88,6 +96,66 @@ function WebVideo({ url, props }: { url: string; props: PluginFilePanelProps }) 
   );
 }
 
+/**
+ * Android: Paseo's document frame cannot show video there, so the daemon serves the file at a private
+ * one-hour link on the local network and the phone's browser plays it.
+ */
+function AndroidVideo({ props }: { props: PluginFilePanelProps }) {
+  const { file, theme } = props;
+  const share = useRpc(shareVideo);
+  const open = useMutation({
+    mutationFn: async (index: number) => {
+      const result = await share({ path: file.path });
+      const choice = result.urls[Math.min(index, result.urls.length - 1)];
+      await openExternalUrl(choice.url);
+      return result;
+    },
+  });
+  const styles = useMemo(
+    () => ({
+      center: { flex: 1, alignItems: "center" as const, justifyContent: "center" as const, padding: 24, gap: 12 },
+      text: { color: theme.colors.foregroundMuted, textAlign: "center" as const },
+      error: { color: theme.colors.statusDanger, textAlign: "center" as const },
+      button: { paddingHorizontal: 20, paddingVertical: 12, borderRadius: 10, backgroundColor: theme.colors.accent },
+      secondary: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: theme.colors.border },
+      buttonText: { color: theme.colors.accentForeground, fontSize: 15 },
+      secondaryText: { color: theme.colors.foreground, fontSize: 13 },
+    }),
+    [theme],
+  );
+  const others = open.data?.urls.slice(1) ?? [];
+  return (
+    <View style={styles.center} testID="video-player-android">
+      <Text style={styles.text}>Android can't play video inside Paseo yet. Open it in your browser instead.</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Play video in browser"
+        disabled={open.isPending}
+        onPress={() => open.mutate(0)}
+        style={styles.button}
+      >
+        <Text style={styles.buttonText}>{open.isPending ? "Preparing…" : "Play in browser"}</Text>
+      </Pressable>
+      {open.isError ? <Text style={styles.error}>{open.error.message}</Text> : null}
+      {open.isSuccess ? (
+        <Text style={styles.text}>
+          Your phone needs to be on the same network as {open.data.urls[0].label}. The link works for one hour.
+        </Text>
+      ) : null}
+      {others.map((entry, index) => (
+        <Pressable
+          key={entry.url}
+          accessibilityRole="button"
+          onPress={() => open.mutate(index + 1)}
+          style={styles.secondary}
+        >
+          <Text style={styles.secondaryText}>Try {entry.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 export function VideoPanel(props: PluginFilePanelProps) {
   const { file, theme, layout } = props;
   const url = useFileUrl(file);
@@ -120,7 +188,8 @@ export function VideoPanel(props: PluginFilePanelProps) {
       </View>
     );
   } else if (layout.platform === "web") body = <WebVideo url={url.url} props={props} />;
-  // iOS and Android: the native WebView plays the local file with system controls.
+  else if (layout.platform === "android") body = <AndroidVideo props={props} />;
+  // iOS: the native WebView plays the local file with system controls.
   else body = <DocumentFrame url={url.url} testID="video-player-native" />;
 
   return (
